@@ -1,0 +1,46 @@
+build/
+.venv/
+__pycache__/
+*.o
+resultados/tmp/
+resultados/logs/
+build-dev/
+
+# Documentos locais de planejamento e apresentação, fora do histórico publicado.
+/docs/
+/material/
+/apresentacao/
+*.md
+!/README.md
+
+# Somente as configurações usadas para gerar o relatório final.
+/experimentos/*.json
+!/experimentos/principal_reexecucao_20261206.json
+!/experimentos/comparacao_ordem_busca_local_20261206.json
+
+# Preserve no histórico apenas resultados e tabelas finais referenciados pelo relatório.
+/resultados/experimentos/*
+!/resultados/experimentos/principal_reexecucao_20261206
+!/resultados/experimentos/principal_reexecucao_20261206/**
+!/resultados/experimentos/comparacao_ordem_busca_local_20261206
+!/resultados/experimentos/comparacao_ordem_busca_local_20261206/**
+/resultados/analise/*
+!/resultados/analise/principal_reexecucao_20261206
+!/resultados/analise/principal_reexecucao_20261206/**
+!/resultados/analise/comparacao_ordem_busca_local_20261206
+!/resultados/analise/comparacao_ordem_busca_local_20261206/**
+/relatorio/dados/*
+!/relatorio/dados/principal_reexecucao_20261206
+!/relatorio/dados/principal_reexecucao_20261206/**
+!/relatorio/dados/comparacao_ordem_busca_local_20261206
+!/relatorio/dados/comparacao_ordem_busca_local_20261206/**
+
+# Arquivos auxiliares gerados ao compilar o relatório.
+/relatorio/*.aux
+/relatorio/*.bbl
+/relatorio/*.blg
+/relatorio/*.log
+/relatorio/*.out
+/relatorio/*.synctex.gz
+
+scripts

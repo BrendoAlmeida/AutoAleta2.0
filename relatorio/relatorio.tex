@@ -1,0 +1,679 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{graphicx,url,booktabs,amsmath,amssymb,array}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{pgfplots}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Repositório com o código-fonte do projeto.
+\newcommand{\repourl}{\url{https://github.com/BrendoAlmeida/AutoAleta2.0}}
+\newcommand{\dados}{dados/principal_reexecucao_20261206}
+\newcommand{\dadosordem}{dados/comparacao_ordem_busca_local_20261206}
+% Inclusão de linhas de tabela geradas (o \input moderno não pode abrir uma linha de tabular).
+\makeatletter\newcommand{\linhas}[1]{\@@input #1 }\makeatother
+
+\floatname{algorithm}{Algoritmo}
+\renewcommand{\algorithmicrequire}{\textbf{Entrada:}}
+\renewcommand{\algorithmicensure}{\textbf{Saída:}}
+\algrenewcommand\algorithmicfunction{\textbf{função}}
+\algrenewcommand\algorithmicif{\textbf{se}}
+\algrenewcommand\algorithmicthen{\textbf{então}}
+\algrenewcommand\algorithmicelse{\textbf{senão}}
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicdo{\textbf{faça}}
+\algrenewcommand\algorithmicwhile{\textbf{enquanto}}
+\algrenewcommand\algorithmicreturn{\textbf{retorne}}
+
+\sloppy
+
+\title{Otimização de aletas em foguetes acadêmicos com\\
+evolução diferencial e busca local sem derivadas}
+
+\author{Brendo Lee\inst{1}, Vinícius Martins\inst{1}}
+
+\address{Departamento de Ciência da Computação\\
+  Universidade Federal de Juiz de Fora (UFJF)\\
+  Juiz de Fora -- MG -- Brasil\\
+  DCC136 -- Inteligência Computacional -- 2026.3
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  We optimize the fin geometry of academic rockets so that the simulated apogee matches a
+  target altitude, subject to static margin, fin flutter, roll and geometric constraints.
+  Each candidate is evaluated by a full six-degree-of-freedom flight simulation in RocketPy,
+  called from a C++ optimizer. The optimizer combines a Latin hypercube initialization,
+  differential evolution (DE/rand/1/bin) with Deb's constraint-handling rules, and two
+  derivative-free local searches, used alone or in sequence: a simplified trust-region
+  method (BL) and our own implementation of the COBYQA core. Experiments on three real
+  rockets, two fin representations (trapezoidal and free-form) and ten seeds compare these
+  variants under the same budget of 800 simulations per run. The original fins are
+  infeasible under our assumptions, and every DE-based run ended with a feasible fin. For
+  GENESIS, the 3,000~m target is reached within centimeters; for Prometheus and Lince, the
+  best fins stop at the constraint boundaries, 212~m and 69~m from the target. Wilcoxon tests
+  with Holm correction show that DE beats random search in all cases and that BL improves DE
+  in four of six cases. COBYQA alone stops early and pays off only when BL uses the remaining
+  budget; the order of the two local searches makes no difference in five of six cases.
+\end{abstract}
+
+\begin{resumo}
+  Otimizamos a geometria das aletas de foguetes acadêmicos para que o apogeu simulado se
+  aproxime de um apogeu alvo, respeitando margem estática, flutter, rolamento e restrições
+  geométricas. Cada candidata é avaliada por uma simulação de voo em seis graus de liberdade
+  no RocketPy, chamada a partir de um otimizador em C++. O otimizador combina uma
+  inicialização por hipercubo latino, a evolução diferencial (DE/rand/1/bin) com as regras de
+  Deb e duas buscas locais sem derivadas, isoladas ou em sequência: uma região de confiança
+  simplificada (BL) e uma implementação própria do núcleo do COBYQA. Os experimentos, com
+  três foguetes reais, duas representações de aleta (trapezoidal e livre) e dez sementes,
+  comparam essas variantes sob o mesmo orçamento de 800 simulações por execução. As aletas
+  originais são inviáveis sob as nossas hipóteses, e todas as execuções baseadas na DE
+  terminaram com aleta viável. No GENESIS, o alvo de 3.000~m é atingido com erro de
+  centímetros; no Prometheus e no Lince, as melhores aletas param na fronteira das
+  restrições, a 212~m e a 69~m do alvo. Os testes de Wilcoxon com correção de Holm mostram que
+  a DE supera a busca aleatória em todos os casos e que a BL melhora a DE em quatro dos seis.
+  O COBYQA isolado para cedo e só compensa quando a BL usa o orçamento restante; a ordem das
+  duas buscas não faz diferença em cinco dos seis casos.
+\end{resumo}
+
+% =====================================================================================
+\section{Introdução}
+
+Em competições de foguetes acadêmicos, como a EuRoC, a IREC (International Rocket Engineering
+Competition) e a LASC,
+as equipes são avaliadas pela precisão com que o foguete atinge um apogeu alvo, e não pela
+altitude máxima. As aletas são o principal elemento de projeto que liga essa precisão à
+estabilidade do voo: aletas grandes deslocam o centro de pressão para trás e tornam o
+foguete estável, mas acrescentam massa e arrasto e reduzem o apogeu; aletas pequenas fazem o
+foguete subir mais, mas podem deixá-lo instável. Além disso, aletas finas e de grande
+envergadura podem sofrer \emph{flutter}, uma instabilidade aeroelástica que as destrói.
+
+Escolher a geometria das aletas é, portanto, um problema de otimização contínua, restrito e
+de avaliação cara: o apogeu, a margem estática e a velocidade máxima só são conhecidos ao
+simular o voo completo. Este trabalho implementa, em C++, uma metaheurística (evolução
+diferencial) com etapa de inicialização e buscas locais sem derivadas, avalia cada
+candidata com o simulador RocketPy~\cite{ceotto2021} e analisa experimentalmente o
+comportamento dos métodos em três foguetes reais. O código-fonte está disponível em
+\repourl.
+
+% =====================================================================================
+\section{Descrição do problema}
+\label{sec:problema}
+
+Dado um foguete (corpo, motor, curva de arrasto, condições de lançamento e atmosfera) e um
+apogeu alvo $h^*$, deseja-se escolher a geometria do conjunto de $n$ aletas iguais, descrita
+por um vetor de decisão $x$, de modo a
+\begin{align}
+  \min_{x}\quad & f(x) = |h(x) - h^*| \label{eq:obj}\\
+  \text{s.a.}\quad & SM_{\min} \le SM(x,t) \le SM_{\max}, \quad t \in [t_{\text{trilho}}, t_{\text{queima}}] \label{eq:sm}\\
+  & v_f(x,t) \ge (1+m)\, v(x,t), \quad t \in [t_{\text{trilho}}, t_{\text{apogeu}}] \label{eq:flutter}\\
+  & |p(x)| \le p_{\max} \label{eq:rol}\\
+  & g_{\text{geo}}(x) \le 0, \qquad L \le x \le U, \label{eq:geo}
+\end{align}
+em que $h(x)$ é o apogeu simulado acima do solo; $SM$ é a margem estática, a distância entre
+o centro de pressão e o centro de gravidade dividida pelo diâmetro, em calibres; $v_f$ é a
+velocidade de \emph{flutter}; $v$ é a velocidade do foguete; $p$ é a taxa de rolamento; e
+$g_{\text{geo}}$ reúne as restrições geométricas (Seção~\ref{sec:restricoes}). Adotamos
+$SM_{\min}=1{,}5$~cal (valor usual de segurança na saída do trilho), $SM_{\max}=3{,}5$~cal
+(acima disso o foguete é sobre-estável e tende a se alinhar ao vento), margem de
+\emph{flutter} $m=0{,}5$ e $p_{\max}=2$~Hz.
+
+O problema é uma caixa-preta: não há expressão fechada nem gradiente de $h$, $SM$ ou $v_f$
+em função de $x$. Cada avaliação é uma integração numérica de 6 graus de liberdade com
+atmosfera real, a região viável é estreita (aletas grandes demais violam $SM_{\max}$;
+pequenas demais violam $SM_{\min}$; finas demais violam o \emph{flutter}) e o objetivo
+$|h-h^*|$ é não diferenciável no ótimo. Essas características motivam o uso de
+metaheurísticas e de métodos sem derivadas.
+
+\paragraph{Aplicação.} O mesmo problema aparece no projeto preliminar de foguetes de
+sondagem e de veículos suborbitais~\cite{slabber2024}, em que a precisão de apogeu e a
+integridade estrutural das aletas são requisitos de missão.
+
+% =====================================================================================
+\section{Trabalhos relacionados}
+
+Slabber et al.~\cite{slabber2024} otimizam a envergadura e o enflechamento das aletas trapezoidais
+do foguete híbrido Phoenix-1D, com o simulador 6-DOF PyROPS e coeficientes do RASAero~II.
+Como cada simulação é cara, eles treinam um modelo substituto (rede MLP) e aplicam
+otimização bayesiana. As restrições são $SM \ge 1$~cal e pressão dinâmica máxima de 230~kPa.
+O apogeu nominal passa de 22,3 para 25,5~km. A principal lição para este trabalho é que o
+custo de cada simulação domina, então os métodos devem ser comparados pelo mesmo orçamento
+de simulações.
+
+O AutoAleta, programa anterior do nosso grupo, otimizava apenas aletas trapezoidais com o
+NSGA-II~\cite{deb2002} e um simulador próprio simplificado. Neste trabalho, a otimização é
+mono-objetivo (erro de apogeu) com restrições, usa o RocketPy~\cite{ceotto2021} como
+simulador e admite aletas de geometria livre.
+
+Para o tratamento de restrições, usamos as regras de Deb~\cite{deb2000}, que dispensam
+pesos de penalidade. A evolução diferencial segue Storn e Price~\cite{storn1997}. A busca local
+COBYQA segue Ragonneau~\cite{ragonneau2022}, que estende as ideias de interpolação quadrática
+de Powell~\cite{powell2009} a problemas com restrições não lineares.
+
+% =====================================================================================
+\section{Modelagem}
+
+\subsection{Representações da solução}
+
+Usamos um sistema local da aleta com $x$ axial, para trás a partir do bordo de ataque da raiz,
+e $y$ na envergadura. A aleta é um polígono que parte de $P_0=(0,0)$, passa pelos vértices
+externos, chega a $(C_r,0)$ e fecha pela raiz. As duas representações são convertidas nessa
+lista de vértices.
+
+\begin{description}
+  \item[Trapezoidal ($D=6$):] $x_T = [C_r, \lambda, S, \beta, X_B, \tau]$, com corda da ponta
+    $C_t=\lambda C_r$, enflechamento $X_R=\beta(C_r-C_t)$ e espessura $t=\tau C_r$.
+    Os vértices são $(0,0)$, $(X_R,S)$, $(X_R+C_t,S)$ e $(C_r,0)$.
+  \item[Livre ($D=11$):] $x = [C_r, X_B, \tau, u_1, v_1, \ldots, u_4, v_4]$, com
+    $P_i=(C_r u_i, C_r v_i)$, $u_i\in[0;1{,}5]$ e $v_i>0$. Os quatro vértices são
+    independentes, o que permite pontas inclinadas e contornos que o trapézio não descreve;
+    as regras de fabricação da Seção~\ref{sec:restricoes} limitam a forma a polígonos
+    convexos.
+\end{description}
+
+Nas duas representações, $C_r$ funciona como escala e $X_B$ é o deslocamento axial da aleta
+em relação à posição original. A aleta original de cada foguete tem representação exata nas
+duas formas; na livre, os quatro vértices ficam sobre o trapézio original.
+
+\subsection{Avaliação: integração entre C++ e RocketPy}
+\label{sec:avaliacao}
+
+Todo o otimizador está em C++: representação, restrições, modelos de massa, arrasto e
+\emph{flutter}, algoritmos, experimentos e análise estatística. O voo é simulado pelo
+RocketPy~\cite{ceotto2021}, uma biblioteca Python de código aberto validada contra voos
+reais. O programa C++ mantém um conjunto de processos Python persistentes, e cada um carrega
+uma vez o ambiente atmosférico e o motor da instância. As candidatas são enviadas em lote
+(uma linha JSON por pedido) e simuladas em paralelo.
+
+O lado Python apenas monta o foguete da instância, substitui as aletas originais pelas
+candidatas (\texttt{add\_trapezoidal\_fins} ou \texttt{add\_free\_form\_fins}), aplica os
+ajustes de massa e arrasto calculados pelo C++ e integra o voo até o apogeu. Ele devolve o
+apogeu, a margem estática, a velocidade máxima, a taxa de rolamento e as séries de
+velocidade, Mach e pressão. Uma geometria inválida (por exemplo, com autointerseção) não é
+simulada e não consome orçamento. Um foguete estaticamente instável na partida
+($SM(0)<0$) também não tem o voo integrado, porque o integrador pode levar minutos tentando
+resolvê-lo. Essa triagem é segura: nas 12 instâncias aprovadas, a margem estática sobe no
+máximo 0,23~cal entre a ignição e a saída do trilho, muito menos que os 1,5~cal exigidos; logo
+$SM(0)<0$ implica $SM(t_{\text{trilho}})<SM_{\min}$.
+
+\paragraph{Configuração e desempenho da simulação.} O voo é integrado pelo método RK45 e,
+nos motores sólidos, com as equações de movimento próprias da propulsão sólida do RocketPy.
+Medimos que 92 a 93\% do tempo de cada avaliação é gasto na integração do voo, 5 a 6\% no
+pós-processamento e cerca de 2\% na montagem do foguete; por isso, os ganhos de desempenho
+vieram do integrador e do próprio simulador. Em comparação pareada, o RK45 foi de 1,22 a 1,40
+vez mais rápido que o LSODA, com diferença de apogeu de no máximo 2,2~m. Usamos ainda uma
+versão modificada do RocketPy~1.14~\cite{rocketpy_fork}, com correções e três otimizações internas: interpolação
+dos eventos em lote, arrasto calculado apenas em função do número de Mach e reaproveitamento
+dos termos de sustentação. Em 293 candidatas fixas, essas mudanças reduziram o tempo dos
+lotes em 26,6\%, com apogeu, restrições e ordenação pelas regras de Deb idênticos aos da
+versão original. Por fim, o lado Python deixou de calcular séries que o C++ não usa e não
+amostra a taxa de rolamento quando as aletas não têm inclinação, caso em que ela é nula.
+
+\paragraph{Mudança em relação ao projeto.} Na apresentação do projeto, previmos
+reimplementar em C++ o modelo aerodinâmico de Barrowman~\cite{barrowman1967} e o integrador
+6-DOF do RocketPy. Optamos por chamar o próprio RocketPy, por três motivos:
+\begin{itemize}
+  \item a fidelidade da simulação fica garantida pela biblioteca validada;
+  \item o esforço se concentra no que a disciplina avalia: modelagem, metaheurística e
+    experimentos;
+  \item foi possível reproduzir os exemplos oficiais com erro abaixo de 1\% (Seção~\ref{sec:instancias}).
+\end{itemize}
+A implementação da metaheurística e das buscas locais continua inteiramente nossa.
+
+\subsection{Massa e arrasto das aletas}
+
+No RocketPy, a curva de arrasto do foguete e a sua massa são dados de entrada fixos,
+independentes das aletas adicionadas. Sem correção, aletas maiores não custariam massa nem
+arrasto, o conflito central do problema (estabilidade $\times$ apogeu) desapareceria e
+qualquer aleta estável seria praticamente ótima. Por isso, o C++ calcula e repassa ao
+RocketPy as correções descritas a seguir.
+
+\paragraph{Massa.} Para um conjunto de $n$ aletas de área $A$, espessura $t$ e densidade
+$\rho$, a massa é $m=n\rho tA$. O centro de gravidade e os momentos de inércia saem das
+integrais de área do polígono, calculadas pelas fórmulas de Green. A aleta original (de massa
+presumidamente incluída na massa do exemplo) é retirada e a candidata é acrescentada, com
+atualização do CG e das inércias pelo teorema dos eixos paralelos.
+
+\paragraph{Arrasto.} Usamos o modelo semi-empírico do OpenRocket~\cite{niskanen2009},
+referido à área $A_{\text{ref}}=\pi R^2$:
+\begin{equation}
+  C_{D,\text{aletas}}(M) = C_{f,c}\Big(1+\frac{2t}{\bar c}\Big)\frac{2nA}{A_{\text{ref}}}
+  + \big[K_{LE}(M)\cos^2\Gamma_L + K_{TE}(M)\big]\frac{ntS}{A_{\text{ref}}},
+\end{equation}
+em que $C_{f,c}$ é o coeficiente de atrito turbulento de placa plana com correção de
+compressibilidade, $\bar c$ é a corda média aerodinâmica, $\Gamma_L$ é o enflechamento do bordo
+de ataque, $S$ é a envergadura e $K_{LE}$ e $K_{TE}$ são os coeficientes de pressão do bordo
+de ataque arredondado e de base do bordo de fuga. O RocketPy recebe
+$C_D'(M)=C_{D,\text{exemplo}}(M)+C_{D,\text{aletas}}^{\text{cand}}(M)-C_{D,\text{aletas}}^{\text{orig}}(M)$.
+Assim, a aleta original reproduz exatamente o voo do exemplo, e os erros sistemáticos do
+modelo tendem a se cancelar na diferença. As fórmulas foram conferidas por uma derivação
+independente.
+
+\paragraph{\emph{Flutter}.} Usamos a fronteira de Martin (NACA TN 4197)~\cite{martin1958}
+na mesma forma da função \texttt{fin\_flutter\_analysis} do RocketPy:
+$M_f = \sqrt{2G(AR+2)(t/C_r)^3 / (1{,}337\,AR^3(\lambda+1)\,p)}$, com $AR=S^2/A$ e $p$ a
+pressão atmosférica ao longo do voo. Para a geometria livre, usamos o trapézio equivalente
+de mesma área, envergadura e corda da raiz: $\lambda_{eq}=\max(0, 2A/(SC_r)-1)$. Nossa
+implementação coincide com a do RocketPy nas aletas trapezoidais: a diferença relativa é de
+no máximo 0,06\% com a amostragem usada na otimização (200 instantes) e de 0,0013\% com a
+amostragem densa da validação.
+
+\paragraph{Hipóteses.} Nenhum exemplo informa a espessura nem o material das aletas. Adotamos
+fibra de vidro G10 ($G=4{,}1$~GPa, $\rho=1850$~kg/m$^3$) e espessura original de 3~mm.
+
+\subsection{Restrições e regras de Deb}
+\label{sec:restricoes}
+
+As restrições geométricas $g_{\text{geo}}$ são:
+\begin{itemize}
+  \item ausência de autointerseção do polígono e orientação válida;
+  \item corda da raiz e envergadura entre 50\% e 150\% das originais;
+  \item espessura entre $\max(2~\text{mm}, 0{,}5t_0)$ e $1{,}5t_0$;
+  \item raiz da aleta entre a cauda e a base da coifa;
+  \item nenhum vértice mais de 50\% de $C_r$ atrás do bordo de fuga da raiz;
+  \item na representação livre, regras de fabricação: folga mínima de 10~mm entre os vértices
+    livres e a raiz, contorno convexo, ângulos internos de pelo menos $15^\circ$ e arestas de
+    pelo menos 10~mm. Elas eliminam reentrâncias e detalhes pequenos demais para fabricar,
+    que apareciam nas primeiras soluções livres.
+\end{itemize}
+
+Todas as restrições, geométricas e de voo (\ref{eq:sm}--\ref{eq:rol}), são normalizadas para
+a forma $g_k\le 0$, e a violação total é $V=\sum_k\max(0,g_k)$. A comparação entre duas
+soluções segue as regras de Deb~\cite{deb2000}:
+\begin{enumerate}
+  \item uma solução viável vence uma inviável;
+  \item entre duas viáveis, vence a de menor $f$;
+  \item entre duas inviáveis, vence a de menor $V$.
+\end{enumerate}
+Geometrias inválidas recebem $V=1000+\sum_k\max(0,g_k^{\text{geo}})$, o que as coloca abaixo de
+qualquer solução simulada, mas ainda orienta a busca de volta à região válida.
+
+% =====================================================================================
+\section{Método}
+
+O método tem quatro etapas, e todas usam a mesma função de avaliação
+(Seção~\ref{sec:avaliacao}) e as regras de Deb:
+\begin{enumerate}
+  \item inicialização, no papel de construtivo;
+  \item evolução diferencial, a busca global;
+  \item busca local, para refinar a melhor solução (BL, COBYQA ou as duas em sequência);
+  \item validação, que simula a solução final com passo fino.
+\end{enumerate}
+
+\subsection{Inicialização (papel do construtivo)}
+
+Um construtivo clássico monta a solução componente a componente, avaliando a viabilidade
+parcial a cada passo. Isso não se aplica aqui, por dois motivos:
+\begin{itemize}
+  \item estabilidade, apogeu e \emph{flutter} só podem ser avaliados com a aleta completa;
+  \item a aleta original já é uma solução completa e uma linha de base natural.
+\end{itemize}
+A inicialização (Algoritmo~\ref{alg:init}) cumpre o papel do construtivo: gera $N$ pontos
+por hipercubo latino~\cite{mckay1979}, que divide cada variável em $N$ faixas e sorteia um
+ponto por faixa, e substitui o primeiro ponto pela aleta original. Assim, populações com e
+sem a aleta original usam os mesmos pontos aleatórios. Os pontos são reparados em quatro
+passos:
+\begin{enumerate}
+  \item projeção na caixa;
+  \item na representação livre, elevação dos vértices abaixo da folga mínima à raiz e
+    ordenação dos vértices pelo ângulo em torno do meio da raiz, o que torna o polígono
+    estrelado em relação a esse ponto e, portanto, simples;
+  \item escala da envergadura a partir da folga mínima, o que preserva essa folga;
+  \item ajuste da espessura e da posição.
+\end{enumerate}
+O reparo garante polígono simples, folga mínima e envergadura dentro dos limites, mas não a
+convexidade, os ângulos e as arestas mínimos; essas restrições ficam a cargo das regras de
+Deb.
+
+\begin{algorithm}[t]
+\caption{Inicialização}\label{alg:init}
+\begin{algorithmic}[1]
+\Function{Inicializar}{$N$, $x_0$, $L$, $U$}
+  \State $H \gets$ \Call{HipercuboLatino}{$N$, $L$, $U$}
+  \State $P \gets \{x_0\}$ \Comment{aleta original no lugar do primeiro ponto}
+  \For{cada $x \in H$, exceto o primeiro}
+    \State $P \gets P \cup \{$\Call{Reparar}{$x$}$\}$
+  \EndFor
+  \State avaliar todos os elementos de $P$ em paralelo
+  \State \Return $P$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Evolução diferencial}
+
+Usamos a DE/rand/1/bin~\cite{storn1997} com seleção pelas regras de Deb
+(Algoritmo~\ref{alg:de}). Componentes que saem da caixa são trazidos para o ponto médio
+entre o pai e o limite violado. Cada geração é avaliada em lote, em paralelo. O critério de
+parada é o orçamento de simulações.
+
+\begin{algorithm}[t]
+\caption{Evolução diferencial com regras de Deb}\label{alg:de}
+\begin{algorithmic}[1]
+\Function{DE}{$P$, $F$, $CR$, orçamento}
+  \While{simulações $<$ orçamento}
+    \For{cada $x_i \in P$}
+      \State sortear $r_1, r_2, r_3$ distintos entre si e de $i$; sortear $j^* \in \{1..D\}$
+      \For{$j = 1..D$}
+        \If{$\text{rand} < CR$ ou $j=j^*$}
+          \State $u_j \gets x_{r_1,j} + F\,(x_{r_2,j} - x_{r_3,j})$ \Comment{ponto médio se sair da caixa}
+        \Else
+          \State $u_j \gets x_{i,j}$
+        \EndIf
+      \EndFor
+      \State $u_i \gets$ \Call{Reparar}{$u$}
+    \EndFor
+    \State avaliar $\{u_i\}$ em lote
+    \For{cada $i$}
+      \If{$x_i$ não é melhor que $u_i$ pelas regras de Deb}
+        \State $x_i \gets u_i$
+      \EndIf
+    \EndFor
+  \EndWhile
+  \State \Return melhor elemento de $P$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Busca local simplificada}
+
+A primeira busca local é uma região de confiança sem derivadas, em coordenadas normalizadas
+$[0,1]^D$ (Algoritmo~\ref{alg:bl}). A cada iteração, avalia-se um estêncil de $2D$ pontos
+$z\pm\rho e_j$ e monta-se um modelo quadrático diagonal (diferenças centrais). O passo é o
+minimizador do modelo limitado a $\|d\|_\infty\le\rho$. O critério escalar acompanha as
+regras de Deb: se o centro é viável, usa-se $f$, com pontos inviáveis fortemente
+penalizados; se é inviável, usa-se a violação $V$. O melhor ponto entre o passo do modelo e
+o estêncil substitui o centro. Se nenhum for melhor, o raio cai pela metade.
+
+\begin{algorithm}[t]
+\caption{Busca local simplificada (região de confiança com modelo diagonal)}\label{alg:bl}
+\begin{algorithmic}[1]
+\Function{BuscaLocal}{$z$, $\rho_{\text{ini}}$, $\rho_{\text{fim}}$, orçamento}
+  \State $\rho \gets \rho_{\text{ini}}$
+  \While{$\rho \ge \rho_{\text{fim}}$ e há orçamento}
+    \State avaliar $z \pm \rho e_j$, $j=1..D$, em lote
+    \State $g_j, h_j \gets$ diferenças centrais do critério de Deb
+    \State $d_j \gets -g_j/h_j$ se $h_j>0$; senão $-\rho\,\text{sinal}(g_j)$; limitar a $[-\rho,\rho]$
+    \State avaliar $z+d$; $z' \gets$ melhor entre $z+d$ e o estêncil
+    \If{$z'$ é melhor que $z$}
+      \State $z \gets z'$
+    \Else
+      \State $\rho \gets \rho/2$
+    \EndIf
+  \EndWhile
+  \State \Return $z$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{COBYQA (implementação própria do núcleo)}
+
+A segunda busca local é uma implementação própria, em C++, do núcleo do
+COBYQA~\cite{ragonneau2022}, um método de região de confiança sem derivadas para problemas
+com restrições não lineares. Seus componentes são:
+\begin{itemize}
+  \item \textbf{conjunto de interpolação} com $2D+1$ pontos;
+  \item \textbf{modelos quadráticos} do objetivo e de cada restrição, obtidos por interpolação
+    com variação mínima da Hessiana na norma de Frobenius~\cite{powell2009};
+  \item \textbf{passo SQP composto de Byrd--Omojokun:} um passo normal, que reduz a violação
+    linearizada, e um passo tangencial, que reduz o modelo do Lagrangiano, ambos por
+    gradiente conjugado truncado e projetado nos limites~\cite{nocedal2006};
+  \item \textbf{multiplicadores} estimados por mínimos quadrados não negativos;
+  \item \textbf{função de mérito} $\ell_2$, $\varphi=f+\sigma\|c_+\|$;
+  \item \textbf{controle dos raios} $\Delta$ e $\rho$ pela razão entre a redução real e a
+    prevista;
+  \item \textbf{passos de melhoria geométrica} quando o modelo perde qualidade.
+\end{itemize}
+A implementação foi verificada em cinco problemas de Hock e Schittkowski~\cite{hock1981}
+(HS12, HS21, HS35, HS43 e HS100). Em todos, ela atingiu o ótimo conhecido com tolerância
+relativa de $10^{-4}$ e violação abaixo de $10^{-6}$, usando de 29 a 225 avaliações.
+
+\subsection{Sequências de buscas locais}
+
+Além de cada busca local isolada, avaliamos as duas em sequência, dentro da mesma reserva de
+orçamento. Em DE+COBYQA+BL, o COBYQA parte da melhor solução da DE e, se parar antes de
+esgotar a reserva, a busca local simplificada continua a partir da melhor solução encontrada,
+com o saldo restante. Em DE+BL+COBYQA, a ordem é invertida. A motivação é aproveitar o
+orçamento que o COBYQA deixa sem uso quando declara convergência
+(Seção~\ref{sec:resultados}).
+
+\subsection{Validação e exportação}
+
+A melhor solução é simulada de novo com passo máximo de 0,01~s e amostragem dez vezes mais
+densa das restrições (600 instantes para a margem estática e 2000 para \emph{flutter} e
+rolamento), e conferimos cinco critérios:
+\begin{itemize}
+  \item $SM\ge 1{,}5$~cal na saída do trilho;
+  \item margem estática dentro da faixa durante a queima;
+  \item $v_f\ge1{,}5\,v$;
+  \item rolamento;
+  \item erro de apogeu $\le 1\%$.
+\end{itemize}
+A aleta é exportada em quatro formatos: CSV com os vértices em metros, SVG em escala 1:1, DXF
+em milímetros (para corte ou CAD) e JSON com as métricas do voo.
+
+% =====================================================================================
+\section{Instâncias}
+\label{sec:instancias}
+
+As instâncias são voos reais documentados nos exemplos oficiais do
+RocketPy~\cite{rocketpy_exemplos}. Cada uma tem foguete, motor, curva de arrasto, atmosfera
+de reanálise e aleta original próprios. Uma instância só é aceita se, com a aleta original,
+o apogeu simulado por nós ficar a até 1\% do apogeu publicado na documentação. Dos 16
+exemplos de voo catalogados, 12 foram aprovados. Valetudo (1,55\%) e Juno~III (2,81\%) foram
+reprovados; o Valkyrie depende de uma previsão meteorológica online que não pode ser
+reproduzida; e o Hedy define as aletas de outra forma e não foi portado. As nove instâncias
+aprovadas que não usamos ficam prontas para experimentos futuros. Os experimentos usam
+GENESIS, Prometheus e Lince (Tabela~\ref{tab:instancias}). A aprovação foi feita com o
+integrador padrão do RocketPy; com a configuração final (Seção~\ref{sec:avaliacao}), os três
+continuam abaixo de 1\%. O alvo é $h^*=3000$~m nos três foguetes: a categoria de 3~km da EuRoC
+para GENESIS e Lince e, no Prometheus, uma meta do estudo, já que o exemplo não informa a
+categoria da equipe na Spaceport America Cup. Com essa meta, o Prometheus precisa perder
+cerca de 1,2~km em relação ao voo original, o que o torna o caso mais difícil. O catálogo completo, com o estado de validação das demais instâncias, está no
+repositório, em \texttt{instancias/}.
+
+\begin{table}[ht]
+\centering
+\caption{Instâncias usadas nos experimentos. Apogeus acima do solo; ``Nosso'' é o apogeu
+simulado com a aleta original na configuração final.}\label{tab:instancias}
+\footnotesize
+\begin{tabular}{lllrrrr}
+\toprule
+Foguete & Competição & Motor & Publicado (m) & Nosso (m) & Erro & $h^*$ (m)\\
+\midrule
+GENESIS & EuRoC'23 & Cesaroni L995 & 3076,45 & 3046,33 & 0,98\% & 3000\\
+Prometheus & SA Cup 2022 & Cesaroni M1520 & 4190,05 & 4194,37 & 0,10\% & 3000\\
+Lince & EuRoC'23 & Cesaroni M1101 & 3284,12 & 3287,30 & 0,10\% & 3000\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+No GENESIS, o próprio notebook cita 3044~m no \emph{flight card}, a 0,08\% do nosso valor.
+O valor do índice da documentação parece vir de uma versão anterior da biblioteca.
+
+% =====================================================================================
+\section{Experimentos}
+
+\paragraph{Protocolo.} A rodada principal compara seis métodos, todos com o mesmo orçamento
+de $B=800$ simulações por execução:
+\begin{itemize}
+  \item \textbf{Original:} a aleta original, avaliada uma vez;
+  \item \textbf{Aleatória:} amostras uniformes reparadas;
+  \item \textbf{DE:} inicialização e evolução diferencial com todo o orçamento;
+  \item \textbf{DE+BL:} DE com 80\% do orçamento e busca local simplificada com o restante;
+  \item \textbf{DE+COBYQA:} idem, com o COBYQA;
+  \item \textbf{DE+COBYQA+BL:} DE com 80\%, COBYQA e, com o saldo, a busca local simplificada.
+\end{itemize}
+Cada combinação de instância (3), representação (2) e método estocástico (5) foi executada
+com as sementes 1 a 10, num total de 300 execuções estocásticas e 231.986 simulações de voo
+(as buscas locais podem convergir antes de esgotar o orçamento). Com 10 processos do
+RocketPy atendendo 6 execuções em paralelo, a rodada levou 97~min. Numa segunda rodada, com
+as mesmas sementes e parâmetros, executamos a ordem inversa, DE+BL+COBYQA, junto com a
+DE+COBYQA+BL (120 execuções, 37~min). As 60 execuções da DE+COBYQA+BL das duas rodadas são
+idênticas, o que confirma o determinismo. A mesma semente gera a mesma população inicial em
+todos os métodos baseados na DE, e as trajetórias coincidem até o fim da fase da DE, o que
+torna as comparações pareadas.
+
+\paragraph{Mudança em relação ao projeto.} O projeto previa comparar com o NSGA-II do
+AutoAleta, com o mesmo orçamento. Essa comparação não seria justa: o AutoAleta usa outro
+simulador e só aletas trapezoidais. No lugar dela, usamos a aleta original e a busca
+aleatória como linhas de base, além das ablações entre as variantes de busca local e entre
+as representações trapezoidal e livre, todas com o mesmo orçamento de simulações.
+
+\paragraph{Parâmetros.} A Tabela~\ref{tab:parametros} resume os parâmetros. O orçamento
+$B=800$ foi calibrado numa rodada piloto inicial, que mediu 16,4 simulações por segundo, para
+que o experimento coubesse em cerca de 4~h. Os parâmetros da DE e a fração da busca local
+foram escolhidos em pilotos separados, com as sementes 101 a 103 e $B=400$, que não entram
+nas estatísticas finais. Partindo da configuração clássica ($F=0{,}5$, $CR=0{,}9$,
+$N=5D$)~\cite{storn1997}, variamos um fator por vez e depois combinamos os dois melhores
+(Tabela~\ref{tab:piloto}). A combinação $CR=0{,}5$ e $N=3D$ teve 100\% de viabilidade e o
+menor erro percentual médio (7,88\%, média com peso igual entre os seis casos). Com só 800
+avaliações, uma população menor permite mais gerações: cerca de 43 na trapezoidal e 23 na
+livre com a DE pura, e 34 e 18 nos métodos com busca local. Com três sementes, o piloto
+serve para triagem, e não para afirmar diferenças estatísticas. Entre reservas de 10\%,
+20\% e 30\% para a busca local, a de 20\% deu o menor erro médio para DE+BL (7,17\%) e
+DE+COBYQA+BL (7,46\%).
+
+\begin{table}[ht]
+\centering
+\caption{Piloto dos parâmetros da DE (sementes 101 a 103, $B=400$, seis casos). Erro:
+média, com peso igual por caso, do erro percentual de apogeu das soluções viáveis.}
+\label{tab:piloto}
+\small
+\begin{tabular}{lrrr}
+\toprule
+$F$, $CR$, $N$ & Viabilidade & Erro médio\\
+\midrule
+0,5; 0,9; $5D$ (clássica) & 94,4\% & 10,19\%\\
+0,3; 0,9; $5D$ & 100\% & 10,70\%\\
+0,8; 0,9; $5D$ & 100\% & 9,96\%\\
+0,5; 0,5; $5D$ & 100\% & 8,77\%\\
+0,5; 0,9; $3D$ & 94,4\% & 9,16\%\\
+\textbf{0,5; 0,5; $3D$ (escolhida)} & \textbf{100\%} & \textbf{7,88\%}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Parâmetros dos experimentos.}\label{tab:parametros}
+\small
+\begin{tabular}{p{4.2cm}p{3cm}p{6.2cm}}
+\toprule
+Parâmetro & Valor & Justificativa\\
+\midrule
+Orçamento $B$ & 800 simulações & Cabe em $\approx$4~h de máquina (piloto inicial: 16,4~sim/s)\\
+População $N$ & $3D$ (18 / 33) & Piloto: 100\% de viabilidade e menor erro (Tabela~\ref{tab:piloto})\\
+$F$, $CR$ & 0,5 e 0,5 & Piloto (Tabela~\ref{tab:piloto})\\
+Fração da busca local & 20\% (160 sim.) & Piloto: menor erro de DE+BL e DE+COBYQA+BL entre 10, 20 e 30\%\\
+Busca local simplificada & $\rho$: 0,1 $\to$ $10^{-3}$ & Raio inicial de 10\% da faixa de cada variável\\
+COBYQA & $\rho$: 0,1 $\to$ $10^{-6}$; $2D+1$ pontos & Padrão do método; o orçamento é que encerra\\
+Sementes & 1 a 10 & Comparações pareadas (Wilcoxon)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Métricas.} Para cada grupo, registramos:
+\begin{itemize}
+  \item o erro de apogeu $|h-h^*|$ da melhor solução viável (média, desvio-padrão, melhor e
+    pior);
+  \item a taxa de execuções que terminam com solução viável;
+  \item o número de simulações até o erro ficar abaixo de 1\% de $h^*$.
+\end{itemize}
+As comparações entre métodos usam o teste de postos sinalizados de
+Wilcoxon~\cite{wilcoxon1945}, pareado por semente, bilateral e com $\alpha=0{,}05$, sobre
+um valor escalar coerente com as regras de Deb: $f$ se a solução é viável e $10^6+V$ se não
+é. O p-valor é exato, por enumeração das $2^n$ combinações de sinais. A implementação foi
+conferida com o exemplo de referência da documentação do SciPy. Como cada pergunta (por
+exemplo, ``a DE+BL é melhor que a DE?'') é testada em vários casos, ajustamos os p-valores
+pelo método de Holm~\cite{holm1979} dentro de cada pergunta, e a conclusão usa o p-valor
+ajustado.
+
+\input{secao_resultados}
+
+% =====================================================================================
+\section{Análise crítica e limitações}
+
+\paragraph{O problema tem muitos ótimos.} A equação $h(x)=h^*$ define, em geral, uma
+superfície de dimensão $D-1$ no espaço de decisão. Por isso, quando a região viável é
+grande, até a busca aleatória encontra boas soluções (GENESIS trapezoidal: erro médio de
+1,1~m). A diferença entre os métodos aparece quando a região viável é estreita
+(Prometheus) ou a dimensão cresce (representação livre). Um trabalho futuro natural é usar
+essa liberdade com um segundo objetivo, como a massa das aletas ou a robustez ao vento.
+
+\paragraph{Hipóteses de modelagem.}
+\begin{itemize}
+  \item \textbf{Material e espessura:} os exemplos do RocketPy não informam material nem
+    espessura das aletas. Supusemos G10 com 3~mm, o que torna as aletas originais inviáveis
+    quanto ao \emph{flutter}. Com outro material, a conclusão pode mudar.
+  \item \textbf{Arrasto e massa da aleta:} o RocketPy não recalcula o arrasto nem a massa
+    quando a aleta muda. Usamos o modelo de arrasto de atrito e espessura do OpenRocket e uma
+    correção de massa, CG e inércia. São aproximações de engenharia, não medições.
+  \item \textbf{Flutter:} a fórmula de Martin vale para aletas trapezoidais; na representação
+    livre usamos um trapézio equivalente de mesma área e envergadura. Não há validação
+    experimental para formas livres.
+  \item \textbf{Limites de projeto:} a faixa de 50\% a 150\% das dimensões originais e
+    $SM_{\max}=3{,}5$ são escolhas nossas. No Prometheus e no Lince, nenhum método atingiu o
+    alvo dentro delas, e as soluções param na fronteira das restrições.
+  \item \textbf{Meta do Prometheus:} os 3.000~m são uma meta do estudo, 1,2~km abaixo do voo
+    original. Esse caso funciona como teste de estresse e domina as médias gerais de erro;
+    por isso, analisamos os resultados por foguete.
+  \item \textbf{Reparo da forma livre:} o reparo não garante as regras de convexidade,
+    ângulo e aresta. Numa amostra de 1.000 formas livres aleatórias, 907 continuam violando
+    alguma delas depois do reparo. Elas são descartadas pelas regras de Deb, mas reduzem a
+    eficiência da busca na representação livre.
+  \item \textbf{Rolamento:} a restrição está na formulação, mas é sempre satisfeita porque a
+    inclinação das aletas é zero.
+\end{itemize}
+
+\paragraph{Método.} O COBYQA implementado é o núcleo do método (interpolação de norma de
+Frobenius mínima, passo de Byrd--Omojokun, mérito $\ell_2$), aprovado em cinco problemas de
+Hock--Schittkowski, mas não inclui todas as salvaguardas da implementação de referência. Ele
+para quando $\rho$ chega ao fim e não reinicia. A sequência DE+COBYQA+BL é uma forma de
+aproveitar o saldo; reiniciar o COBYQA ou devolver o saldo à DE são alternativas. Os
+resultados também dependem de uma versão modificada do RocketPy, conferida contra a
+original em 293 candidatas, com resultados idênticos. O orçamento de 800 simulações e as 10 sementes foram
+definidos pelo tempo disponível. Por fim, cada execução otimiza um único voo (um dia de
+vento); a robustez da aleta a outras condições não foi avaliada.
+
+% =====================================================================================
+\section{Conclusão}
+
+Implementamos em C++ um otimizador de aletas que usa o RocketPy como simulador de voo, com
+inicialização por hipercubo latino, evolução diferencial com regras de Deb e duas buscas
+locais sem derivadas, uma delas uma implementação própria do núcleo do COBYQA. A modelagem
+inclui a massa e o arrasto das aletas, sem os quais o problema seria trivial, e a
+restrição de \emph{flutter}.
+
+Nos três foguetes, as aletas originais são inviáveis sob as nossas hipóteses, e o
+otimizador encontrou aletas viáveis em todas as execuções baseadas na DE. No GENESIS, todos os
+métodos com DE atingem o apogeu alvo com erro de centímetros. No Prometheus e no Lince, nenhum
+método atingiu o alvo de 3~km: as melhores aletas ficam a 212~m e 69~m e param na fronteira das
+restrições, o que indica que o alvo está fora ou no limite do conjunto alcançável (não temos
+uma prova global). Nos testes de Wilcoxon com correção de Holm, a DE supera a busca aleatória
+nos seis casos, e a busca local simplificada melhora a DE em quatro, sem nunca piorá-la. O
+COBYQA isolado declara convergência cedo e chega a perder para a DE pura em dois casos; usar o
+saldo com a busca local simplificada (DE+COBYQA+BL) recupera parte desse orçamento, e a ordem
+das duas buscas não altera o resultado em cinco dos seis casos. A representação livre só
+supera a trapezoidal no Prometheus, onde a aleta precisa crescer além do que o trapézio
+permite.
+
+Como trabalhos futuros, sugerimos: incluir o restante do catálogo de instâncias, já
+validado; reiniciar o COBYQA; corrigir o reparo da forma livre para as regras de fabricação;
+otimizar sob várias condições de vento; adicionar e remover vértices na representação livre;
+e tratar a massa como segundo objetivo.
+
+% =====================================================================================
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}

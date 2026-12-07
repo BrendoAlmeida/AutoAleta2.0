@@ -1,0 +1,222 @@
+% =====================================================================================
+\section{Resultados}
+\label{sec:resultados}
+
+As tabelas de resumo e de Wilcoxon e as curvas de convergência são geradas pelo comando
+\texttt{aletas analisar} a partir dos arquivos de resultado
+(\texttt{resultados/experimentos/principal\_reexecucao\_20261206} e
+\texttt{comparacao\_ordem\_busca\_local\_20261206}). A Tabela~\ref{tab:melhores} e a
+Figura~\ref{fig:aletas} saem do mesmo arquivo de resumo, que guarda o vetor de decisão e as
+métricas de voo da melhor solução de cada execução.
+
+\begin{table}[ht]
+\centering
+\caption{Erro de apogeu $|h-h^*|$ (m) da melhor solução viável de cada execução (10 sementes;
+B = 800 simulações). ``Viáveis'' é o número de execuções que terminaram com solução viável;
+as estatísticas de erro consideram só essas. ``$\le$1\%'' é o número de execuções que
+atingiram erro de até 1\% de $h^*$, e ``Sim.'' é a média de simulações para chegar lá.}
+\label{tab:resumo}
+\scriptsize
+\begin{tabular}{lllrrrrrr}
+\toprule
+Instância & Repr. & Método & Viáveis & Média $\pm$ dp & Melhor & Pior & $\le$1\% & Sim.\\
+\midrule
+\linhas{\dados/tab_resumo.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Aletas originais.} Nenhuma das três aletas originais é viável na nossa
+formulação (Tabela~\ref{tab:melhores}). No GENESIS e no Lince, a margem estática passa de
+$SM_{\max}=3{,}5$~cal durante a queima (4,50 e 4,53~cal) e o fator de segurança de
+\emph{flutter} fica abaixo de 1,5 (1,30 e 1,41). No Prometheus, a margem na saída do trilho
+é de 1,09~cal, abaixo de $SM_{\min}=1{,}5$, o fator de \emph{flutter} é 0,89 e o apogeu fica
+1.194~m acima da meta. Esses resultados dependem das hipóteses da
+Seção~\ref{sec:restricoes}: os exemplos não informam material nem espessura, e supusemos G10
+de 3~mm. Ainda assim, mostram que o problema não é só de ajuste de apogeu: o primeiro ganho
+da otimização é tornar o projeto viável. Todas as 300 execuções baseadas na DE, nas duas
+rodadas, terminaram com aleta viável; a busca aleatória falhou em uma execução (Lince livre).
+
+\paragraph{GENESIS.} Todos os métodos baseados na DE terminaram com erro abaixo de 1\% de
+$h^*$ nas dez sementes das duas representações. O limiar é atingido ainda na fase da DE, em
+média com 38 simulações na trapezoidal e 97 na livre; por isso a coluna ``Sim.'' coincide
+entre a DE e suas variantes, que são idênticas até o início da busca local. As buscas locais
+levam o erro final a centímetros. A busca aleatória atinge 1\% em 10 das 10 execuções
+trapezoidais e em 8 das 10 livres, com 42 e 420 simulações em média. A aleta original já
+estava a 1,5\% do alvo, e o problema tem muitas soluções quase exatas.
+
+\paragraph{Prometheus.} Nenhum método chegou a 1\% da meta. O melhor erro foi de 646,4~m na
+representação trapezoidal e de 212,1~m na livre. Para perder 1,2~km de apogeu, a aleta precisa
+de muito arrasto e massa, mas aletas maiores e finas violam o \emph{flutter}, e a margem
+estática limita a posição e a forma. Na melhor solução trapezoidal, o fator de \emph{flutter}
+(1,50) e a margem na saída do trilho (1,52~cal) estão no limite, e a espessura está no máximo
+(4,5~mm). A melhor solução livre tem a corda da raiz a 99\% do máximo, vértices nos limites
+$u=0$ e $u=1{,}5$, a aleta na posição mais à frente permitida e um conjunto de aletas de
+2,87~kg, 6,6 vezes o original. Isso indica que a meta de 3~km está fora do conjunto
+alcançável dentro dos limites adotados. Não é uma prova: a busca é heurística e não temos um
+limite global para o apogeu. A comparação entre métodos continua válida, porque todos buscam o
+mesmo ótimo restrito.
+
+\paragraph{Lince.} Nenhum método chegou a 1\% de $h^*$. O melhor erro foi de 69,3~m (2,3\%)
+na trapezoidal (69,2~m com DE+BL+COBYQA) e de 89,8~m na livre. O Lince original sobe 287~m
+acima do alvo. Nas dez execuções da DE+BL trapezoidal, a restrição $SM_{\max}$ está ativa
+(entre 3,49 e 3,50~cal) e a razão de afilamento está no limite ($\lambda=1$, aleta
+retangular). Na melhor solução, a corda da raiz e a espessura estão no máximo, e a aleta está
+na posição mais à frente permitida.
+
+\begin{table}[p]
+\centering
+\caption{Teste de Wilcoxon pareado por semente (bilateral, exato). $n$: pares com diferença
+não nula; $W=\min(W^+,W^-)$; $p_H$: p-valor ajustado por Holm dentro de cada pergunta (mesma
+linha de comparação nas três instâncias e duas representações). ``Vence'' indica o método
+significativamente melhor ($p_H<0{,}05$): A (primeiro) ou B (segundo); ``--'' indica que não há
+diferença significativa.}
+\label{tab:wilcoxon}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrrrrc}
+\toprule
+Instância & Repr. & A $\times$ B & $n$ & $W$ & $p$ & $p_H$ & Vence\\
+\midrule
+\linhas{\dados/tab_wilcoxon.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Comparações entre métodos.} A Tabela~\ref{tab:wilcoxon} mostra:
+\begin{itemize}
+  \item \textbf{DE $\times$ aleatória:} a DE vence nos seis casos ($p_H=0{,}012$).
+  \item \textbf{DE+BL $\times$ DE:} a busca local simplificada melhora a DE em quatro casos
+    (GENESIS nas duas representações, Prometheus livre e Lince livre) e empata nos outros
+    dois; nunca piora a DE.
+  \item \textbf{DE+COBYQA $\times$ DE:} o COBYQA melhora a DE no GENESIS, empata no
+    Prometheus e no Lince livres e \emph{perde} para a DE pura no Prometheus e no Lince
+    trapezoidais. Contra a DE+BL, empata no GENESIS e perde nos outros quatro casos.
+  \item \textbf{DE+COBYQA+BL:} melhora a DE+COBYQA no Prometheus e no Lince, nas duas
+    representações. Contra a DE+BL, vence no GENESIS, empata no Prometheus e no Lince
+    trapezoidal e perde no Lince livre.
+  \item \textbf{Livre $\times$ trapezoidal:} a representação livre é melhor no Prometheus com
+    os três métodos de busca local; a trapezoidal é melhor no Lince com os três e no GENESIS
+    com a DE+BL.
+\end{itemize}
+
+O desempenho do COBYQA tem uma causa identificada: o método declara convergência cedo. As 30
+execuções trapezoidais da DE+COBYQA terminaram antes do orçamento, com 654 a 747 simulações
+(média de 682), ou seja, a busca local usou em média 42 das 160 simulações disponíveis; na
+livre, 24 das 30 pararam antes (média de 727). O COBYQA monta o modelo com $2D+1$ pontos e,
+quando o passo previsto é curto, reduz $\rho$ sem novas simulações. Isso acontece perto de um
+ótimo (GENESIS) ou numa quina da região viável (Prometheus e Lince). Como a DE pura usa as 800
+simulações, ela continua evoluindo com o orçamento que o COBYQA deixa sem uso, e por isso vence
+a DE+COBYQA nos casos trapezoidais do Prometheus e do Lince. A busca local simplificada, cujo
+estêncil tem $2D$ pontos por iteração e reduz o raio só pela metade, explora mais e aproveita
+melhor o orçamento. Na sequência DE+COBYQA+BL, a busca local recebeu saldo em 51 das 60
+execuções, e esse saldo explica a melhora sobre a DE+COBYQA.
+
+\begin{table}[ht]
+\centering
+\caption{Ordem das buscas locais: DE+BL+COBYQA $\times$ DE+COBYQA+BL e livre $\times$
+trapezoidal em cada ordem (mesmas convenções da Tabela~\ref{tab:wilcoxon}).}
+\label{tab:ordem}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrrrrc}
+\toprule
+Instância & Repr. & A $\times$ B & $n$ & $W$ & $p$ & $p_H$ & Vence\\
+\midrule
+\linhas{\dadosordem/tab_wilcoxon.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Ordem das buscas locais.} A inversão da ordem quase não altera o resultado
+(Tabela~\ref{tab:ordem}). O erro percentual médio nas 60 execuções foi de 6,13\% com
+DE+BL+COBYQA e de 6,24\% com DE+COBYQA+BL, com 796 e 787 simulações em média. A única
+diferença significativa favorece a DE+COBYQA+BL no GENESIS livre ($p_H=0{,}023$). Quando a BL
+vem primeiro, ela costuma consumir quase toda a reserva, e o COBYQA recebe só o saldo; no
+Prometheus livre, a DE+BL+COBYQA termina praticamente igual à DE+BL (diferença máxima de
+2~cm entre sementes).
+
+A vantagem da representação trapezoidal no GENESIS e no Lince não significa que as formas
+livres sejam piores: a representação livre também pode descrever trapézios, mas tem $D=11$
+contra $D=6$, e com $B=800$ a DE faz cerca de 18 gerações antes da busca local, contra 34 na
+trapezoidal. As curvas da Figura~\ref{fig:convergencia} mostram isso: na livre, a DE ainda
+está descendo quando a busca local começa (simulação 640). No Prometheus, em que a aleta
+precisa crescer muito, a liberdade da forma livre compensa a dimensão maior.
+
+\newcommand{\curva}[3]{%
+\begin{tikzpicture}
+\begin{axis}[width=0.46\textwidth, height=4.3cm, ymode=log, title={\small #2},
+  xlabel={\scriptsize simulações}, ylabel={\scriptsize erro (m)},
+  tick label style={font=\scriptsize}, xmin=0, xmax=800, unbounded coords=jump,
+  legend style={font=\tiny, at={(0.98,0.98)}, anchor=north east}, #3]
+\addplot[gray, thick, dotted] table[col sep=comma, x=sims, y=aleatoria]{\dados/conv_#1.csv};
+\addplot[blue, thick] table[col sep=comma, x=sims, y=de]{\dados/conv_#1.csv};
+\addplot[orange, thick, dashed] table[col sep=comma, x=sims, y=de_bl]{\dados/conv_#1.csv};
+\addplot[red, thick, dashdotted] table[col sep=comma, x=sims, y=de_cobyqa]{\dados/conv_#1.csv};
+\addplot[teal, thick, densely dotted] table[col sep=comma, x=sims, y=de_cobyqa_bl]{\dados/conv_#1.csv};
+\end{axis}
+\end{tikzpicture}}
+
+\begin{figure}[ht]
+\centering
+\curva{genesis_trapezoidal}{GENESIS -- trapezoidal}{legend entries={Aleatória,DE,DE+BL,DE+COBYQA,DE+COBYQA+BL}}%
+\curva{genesis_livre}{GENESIS -- livre}{}\\
+\curva{prometheus_trapezoidal}{Prometheus -- trapezoidal}{}%
+\curva{prometheus_livre}{Prometheus -- livre}{}\\
+\curva{lince_trapezoidal}{Lince -- trapezoidal}{}%
+\curva{lince_livre}{Lince -- livre}{}
+\caption{Convergência: mediana, entre as 10 sementes, do erro da melhor solução viável já
+encontrada, em função do número de simulações (escala logarítmica). Trechos ausentes
+indicam que menos da metade das execuções tinha solução viável naquele ponto.}
+\label{fig:convergencia}
+\end{figure}
+
+\newcommand{\aleta}[2]{%
+\begin{tikzpicture}
+\begin{axis}[scale only axis, width=0.38\textwidth, axis equal image, title={\small #2},
+  tick label style={font=\tiny}, xlabel={\tiny $x$ (m)}, ylabel={\tiny $y$ (m)},
+  scaled ticks=false, tick label style={/pgf/number format/fixed}]
+\addplot[black, thick, fill=gray!20] table[col sep=comma, x=x_m, y=y_m]{\dados/aletas/#1_original.csv} -- cycle;
+\addplot[red, thick, fill=red!15, fill opacity=0.6] table[col sep=comma, x=x_m, y=y_m]{\dados/aletas/#1_otimizada.csv} -- cycle;
+\end{axis}
+\end{tikzpicture}}
+
+\begin{figure}[ht]
+\centering
+\aleta{genesis_trapezoidal}{GENESIS -- trapezoidal}\hfill\aleta{genesis_livre}{GENESIS -- livre}\\
+\aleta{prometheus_trapezoidal}{Prometheus -- trapezoidal}\hfill\aleta{prometheus_livre}{Prometheus -- livre}\\
+\aleta{lince_trapezoidal}{Lince -- trapezoidal}\hfill\aleta{lince_livre}{Lince -- livre}
+\caption{Aleta original (cinza) e melhor aleta otimizada (vermelho) de cada instância e
+representação, em escala real. A raiz fica sobre o eixo $x$.}
+\label{fig:aletas}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Aleta original e melhor aleta otimizada de cada instância e representação (melhor
+execução pelas regras de Deb, entre todos os métodos da rodada principal), com as métricas do
+voo simulado na otimização. SM em calibres; FS: menor fator de segurança de \emph{flutter}
+$v_f/v$; massa do conjunto de aletas.}
+\label{tab:melhores}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrrrrrrc}
+\toprule
+Instância & Repr. & Aleta & Apogeu (m) & Erro (m) & SM trilho & SM máx. & FS & Massa (kg) & Viável\\
+\midrule
+\linhas{\dados/tab_melhores.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+As aletas otimizadas do GENESIS erram o alvo por menos de 1~cm e satisfazem todas as
+restrições. Na representação trapezoidal, o fator de \emph{flutter} calculado em C++ coincide
+com o da função \texttt{fin\_flutter\_analysis} do RocketPy, com diferença relativa de no
+máximo 0,06\% nas aletas originais (\texttt{resultados/conferencia\_modelo.csv}). No GENESIS,
+a área da aleta até diminui na trapezoidal (de 163 para 141~cm$^2$): a otimização reduz a
+envergadura de 105 para 85~mm e alonga a raiz de 200 para 269~mm, o que traz a margem
+estática para a faixa permitida. O \emph{flutter} é resolvido por aletas mais espessas (de
+3~mm para 4,1 a 4,5~mm) e de menor razão de aspecto. No Prometheus e no Lince, a perda de
+apogeu exige aletas maiores e mais pesadas: no Prometheus, a massa do conjunto passa de 0,44
+para 1,42~kg (trapezoidal) e 2,87~kg (livre); no Lince, de 0,19 para 0,65~kg nas duas
+representações.
